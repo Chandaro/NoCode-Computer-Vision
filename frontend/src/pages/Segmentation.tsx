@@ -266,14 +266,16 @@ export default function Segmentation() {
       } catch { /* drop frame */ }
       finally { camPendingRef.current = false }
     }, 'image/jpeg', 0.75)
-  }, [modelName, conf, updateCamSize])
+  }, [activeModel, modelName, conf, updateCamSize])
 
   const startCamLoop = useCallback(() => {
     if (camIntervalRef.current) clearInterval(camIntervalRef.current)
     camIntervalRef.current = setInterval(captureAndSegment, INFER_MS)
   }, [captureAndSegment])
 
-  useEffect(() => { if (camActive) startCamLoop() }, [conf, modelName, camActive, startCamLoop])
+  // startCamLoop changes whenever the model or confidence does, so this restarts
+  // the loop with the new settings (including a switch to a custom model).
+  useEffect(() => { if (camActive) startCamLoop() }, [camActive, startCamLoop])
 
   const startCam = async () => {
     setCamError(''); setCamDets([])
@@ -371,6 +373,13 @@ export default function Segmentation() {
                 <Select value={modelName} onChange={setModelName}>
                   <optgroup label="✨ Segment Anything (no training)">
                     <option value="FastSAM-s.pt">FastSAM · segment everything</option>
+                  </optgroup>
+                  <optgroup label="YOLO26 Seg (newest · Jan 2026)">
+                    <option value="yolo26n-seg.pt">YOLO26 Nano  · fastest</option>
+                    <option value="yolo26s-seg.pt">YOLO26 Small</option>
+                    <option value="yolo26m-seg.pt">YOLO26 Medium</option>
+                    <option value="yolo26l-seg.pt">YOLO26 Large</option>
+                    <option value="yolo26x-seg.pt">YOLO26 XLarge · most accurate</option>
                   </optgroup>
                   <optgroup label="YOLO11 Seg (recommended)">
                     <option value="yolo11n-seg.pt">YOLO11 Nano  · fastest</option>

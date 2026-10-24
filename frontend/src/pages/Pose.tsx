@@ -344,6 +344,11 @@ export default function Pose() {
 
             <Field label="Model">
               <Select value={modelName} onChange={setModelName}>
+                <optgroup label="YOLO26 Pose (newest · Jan 2026)">
+                  <option value="yolo26n-pose.pt">YOLO26 Nano</option>
+                  <option value="yolo26s-pose.pt">YOLO26 Small</option>
+                  <option value="yolo26m-pose.pt">YOLO26 Medium</option>
+                </optgroup>
                 <optgroup label="YOLO11 Pose">
                   <option value="yolo11n-pose.pt">YOLO11 Nano</option>
                   <option value="yolo11s-pose.pt">YOLO11 Small</option>
