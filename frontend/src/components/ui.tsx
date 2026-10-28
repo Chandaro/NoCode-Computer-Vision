@@ -233,6 +233,7 @@ const KHMER_TITLES: Record<string, string> = {
   'Road Safety': 'សុវត្ថិភាពចរាចរណ៍',
   'Steering Guide': 'ការណែនាំចង្កូត',
   'Find Anything': 'ស្វែងរកវត្ថុណាមួយ',
+  'See Inside the Model': 'មើលខាងក្នុងម៉ូដែល',
 }
 
 export function PageHeader({ back, title, subtitle, actions, khmer }: {
@@ -472,9 +473,12 @@ export function Toggle({ checked, onChange, label }: {
   checked: boolean; onChange: (v: boolean) => void; label: string
 }) {
   return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
+    // The whole row is the switch, so clicking the text toggles it too.
+    <label role="switch" aria-checked={checked} tabIndex={0}
+      onClick={() => onChange(!checked)}
+      onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onChange(!checked) } }}
+      style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
       <div
-        onClick={() => onChange(!checked)}
         style={{
           width: 32, height: 18, borderRadius: 18,
           background: checked ? 'var(--accent)' : 'var(--surface3)',

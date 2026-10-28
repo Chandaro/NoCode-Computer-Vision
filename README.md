@@ -119,6 +119,12 @@ Type the things you want to find, like "person, helmet, safety vest", and YOLOE-
 
 ---
 
+### See Inside the Model
+
+A learning page for how detectors work. Upload a photo and see **where the model looks** (an EigenCAM heatmap, for the whole detector or any single layer, optionally focused on each detected object), then drag a slider through the network to see the **feature maps** each layer produces: edges and colours early on, object parts in the middle, whole objects at the end. Each layer gets a plain-language note on what its block type does. Point it at your own trained model to check it's looking at the object and not the background.
+
+---
+
 ### Video Inference
 
 ![Video Inference](docs/screenshots/video_inference.gif)
@@ -215,6 +221,7 @@ NoCode-Computer-Vision/
 │       ├── classify.py      — classification training
 │       ├── segment.py       — segmentation inference
 │       ├── find_anything.py — open-vocabulary search (YOLOE-26)
+│       ├── explain.py       — EigenCAM heatmaps + feature maps
 │       ├── pose.py          — pose estimation
 │       └── webcam.py        — webcam streaming
 ├── frontend/
@@ -255,6 +262,8 @@ NoCode-Computer-Vision/
 **Pose Estimation** — 17-keypoint skeleton on images, video, and webcam using YOLO11-pose.
 
 **Find Anything** — type what to look for ("helmet, red car") and YOLOE-26 finds and outlines it in images, video, or webcam. No labelling or training.
+
+**See Inside the Model** — upload a photo and watch it pass through every layer of a detector: EigenCAM heatmaps of where the model looks, and the feature maps each layer produces, explained in plain language. Works with pre-trained models and your own trained runs.
 
 **Live Webcam** — real-time detection or segmentation overlay with FPS counter and per-class stats.
 

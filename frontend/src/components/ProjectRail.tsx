@@ -30,6 +30,9 @@ const GROUPS: { title: string; items: { to: string; label: string; match?: strin
     { to: 'depth', label: 'Depth & 3D' },
     { to: 'scan', label: 'Scan the world' },
   ]},
+  { title: 'Learn', items: [
+    { to: 'inside', label: 'See inside a model' },
+  ]},
 ]
 
 const cache = new Map<string, Project>()

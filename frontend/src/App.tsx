@@ -23,6 +23,7 @@ const Guidance      = lazy(() => import('./pages/Guidance'))
 const Depth         = lazy(() => import('./pages/Depth'))
 const ScanWorld     = lazy(() => import('./pages/ScanWorld'))
 const FindAnything  = lazy(() => import('./pages/FindAnything'))
+const SeeInside     = lazy(() => import('./pages/SeeInside'))
 
 // Pages that need the full width (canvas editors) skip the tool rail.
 const FULL_BLEED = new Set(['annotate', 'custom'])
@@ -121,6 +122,7 @@ export default function App() {
               <Route path="/projects/:id/depth"             element={<Depth />} />
               <Route path="/projects/:id/scan"              element={<ScanWorld />} />
               <Route path="/projects/:id/find"              element={<FindAnything />} />
+              <Route path="/projects/:id/inside"            element={<SeeInside />} />
               <Route path="*"                               element={<NotFound />} />
             </Routes>
           </Suspense>

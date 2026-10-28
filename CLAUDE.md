@@ -74,6 +74,9 @@ Quick backend check without the server: `cd backend && ../venv/Scripts/python.ex
   from `backend/`), and may pip-install missing extras at runtime (YOLOE pulled in `clip`).
   Put such deps in `requirements.txt` as zip URLs, not `git+` (users may not have Git).
 - YOLOE `set_classes()` mutates the shared model. Hold `_find_lock` around set + predict.
+- `npm run build` empties `frontend/dist/`, so anything you drop there for testing is deleted.
+- The uvicorn command above has no `--reload`: restart the server after backend edits.
+- `ui.tsx` `Toggle` is a whole-row switch (label click toggles). Keep it that way.
 
 ## Conventions
 - Commits: Conventional Commits with scope, e.g. `feat(scan): ...`, `fix(scan): ...`, `style: ...`.

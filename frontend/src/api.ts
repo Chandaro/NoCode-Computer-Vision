@@ -107,3 +107,16 @@ export interface FindStatus {
   models: string[]; default_model: string; downloaded: string[]
   text_encoder_ready: boolean; loaded: string[]
 }
+
+// ── See Inside the Model (EigenCAM + feature maps) ───────────────────────────
+export interface ExplainLayer {
+  index: number; type: string; channels: number; height: number; width: number
+  inputs: number[]                             // layers this one reads from
+}
+
+export interface ExplainResult {
+  result_id: string; model: string; device: string
+  image_w: number; image_h: number
+  detections: { x: number; y: number; w: number; h: number; conf: number; class_name: string }[]
+  layers: ExplainLayer[]; head_layers: number[]
+}
