@@ -9,10 +9,10 @@
  *   height      — container height in px (default 500)
  *
  * Controls: left drag = rotate · scroll = zoom · right drag = pan · ✈ Fly mode
- * Extras: EDL shading, X/Y/Z cross-section clipping, PLY export.
+ * Extras: EDL shading, X/Y/Z cross-section clipping, PLY export, 2-point distance measurement.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Download, Loader, RotateCcw } from 'lucide-react'
+import { Download, Loader, RotateCcw, Ruler } from 'lucide-react'
 import api from '../api'
 
 type ClipAxis = 'off' | 'x' | 'y' | 'z'
@@ -39,8 +39,12 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
   const [loading, setLoading]  = useState(true)
   const [count,   setCount]    = useState(0)
   const [error,   setError]    = useState('')
+  const [measure, setMeasure]  = useState(false)
+  const [dist,    setDist]     = useState<number | null>(null)
+  const measureRef = useRef(false)   // read inside canvas pointer handlers
 
   useEffect(() => { edlRef.current = edl }, [edl])
+  useEffect(() => { measureRef.current = measure }, [measure])
 
   const resetCamera = () => {
     const r = rendRef.current
@@ -146,7 +150,8 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
              if (dot(cxy, cxy) > 1.0) discard;`
           )
         }
-        scene.add(new THREE.Points(geo, mat))
+        const pts = new THREE.Points(geo, mat)
+        scene.add(pts)
 
         // ── Eye-Dome Lighting post-process ────────────────────────────────
         // Render the cloud to an offscreen target that also captures depth,
@@ -260,6 +265,66 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
         window.addEventListener('mousemove', onMouseMove)
         document.addEventListener('pointerlockchange', onPLChange)
         canvasEl.addEventListener('wheel', onWheelFly, { passive: false })
+        // ---- Measurement tool: click 2 points on the cloud -> distance ----
+        // Pointer clicks (not drags) are raycast against the point cloud;
+        // markers + a line are drawn in world space and the 3D distance shown.
+        const raycaster = new THREE.Raycaster()
+        raycaster.params.Points.threshold = Math.max(radius * 0.005, pointSize * 0.004)
+        const markerGeo  = new THREE.SphereGeometry(radius * 0.012, 12, 12)
+        const markerMatA = new THREE.MeshBasicMaterial({ color: 0x22c55e, depthTest: false })
+        const markerMatB = new THREE.MeshBasicMaterial({ color: 0xf85149, depthTest: false })
+        const lineMat    = new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false })
+        const measureGroup = new THREE.Group()
+        scene.add(measureGroup)
+        let markerA: THREE.Mesh | null = null
+        let markerB: THREE.Mesh | null = null
+        let lineObj: THREE.Line | null = null
+        const clearMeasure = () => {
+          if (markerA) measureGroup.remove(markerA)
+          if (markerB) measureGroup.remove(markerB)
+          if (lineObj) { measureGroup.remove(lineObj); lineObj.geometry.dispose() }
+          markerA = null; markerB = null; lineObj = null
+          setDist(null)
+        }
+        let downX = 0, downY = 0
+        const onDown = (e: PointerEvent) => { downX = e.clientX; downY = e.clientY }
+        const onUp = (e: PointerEvent) => {
+          if (!measureRef.current || flySt.on || e.button !== 0) return
+          // Ignore drags - those are camera rotations handled by OrbitControls
+          if (Math.hypot(e.clientX - downX, e.clientY - downY) > 4) return
+          const rect = canvasEl.getBoundingClientRect()
+          const ndc = new THREE.Vector2(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            -((e.clientY - rect.top) / rect.height) * 2 + 1)
+          raycaster.setFromCamera(ndc, camera)
+          const hits = raycaster.intersectObject(pts)
+          if (!hits.length) return
+          const p = (hits[0] as any).point.clone()
+          const aPos = markerA?.position
+          if (!aPos) {
+            markerA = new THREE.Mesh(markerGeo, markerMatA)
+            markerA.position.copy(p)
+            measureGroup.add(markerA)
+            setDist(null)
+          } else if (!markerB) {
+            markerB = new THREE.Mesh(markerGeo, markerMatB)
+            markerB.position.copy(p)
+            measureGroup.add(markerB)
+            lineObj = new THREE.Line(
+              new THREE.BufferGeometry().setFromPoints([aPos, p]), lineMat)
+            measureGroup.add(lineObj)
+            setDist(aPos.distanceTo(p))
+          } else {
+            // Third click restarts the measurement
+            clearMeasure()
+            markerA = new THREE.Mesh(markerGeo, markerMatA)
+            markerA.position.copy(p)
+            measureGroup.add(markerA)
+          }
+        }
+        canvasEl.addEventListener('pointerdown', onDown)
+        canvasEl.addEventListener('pointerup', onUp)
+
 
         // ── Animation ─────────────────────────────────────────────────────
         let animId = 0
@@ -332,7 +397,7 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
           mat.clippingPlanes = [new THREE.Plane(nrm, lo + t * (hi - lo))]
         }
 
-        rendRef.current = { camera, controls, mat, renderer, animId, toggleFly, setClip }
+        rendRef.current = { camera, controls, mat, renderer, animId, toggleFly, setClip, clearMeasure }
         setLoading(false)
 
         cleanup = () => {
@@ -344,6 +409,10 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
           window.removeEventListener('mousemove', onMouseMove)
           document.removeEventListener('pointerlockchange', onPLChange)
           canvasEl.removeEventListener('wheel', onWheelFly)
+          canvasEl.removeEventListener('pointerdown', onDown)
+          canvasEl.removeEventListener('pointerup', onUp)
+          measureGroup.traverse((o: any) => { if ((o as any).geometry) (o as any).geometry.dispose() })
+          markerGeo.dispose(); markerMatA.dispose(); markerMatB.dispose(); lineMat.dispose()
           if (document.pointerLockElement) document.exitPointerLock()
           controls.dispose(); renderer.dispose(); geo.dispose(); mat.dispose()
           rt.dispose(); depthTexture.dispose(); edlMat.dispose()
@@ -374,6 +443,7 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
     <div style={{ position: 'relative' }}>
       <div ref={mountRef} style={{
         width: '100%', height, borderRadius: 8, overflow: 'hidden',
+        cursor: measure ? 'crosshair' : 'default',
         border: '1px solid var(--border)', background: '#100e22',
       }} />
 
@@ -401,6 +471,19 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
             {(count ?? 0).toLocaleString()} pts
           </div>
           <div style={{ position: 'absolute', top: 10, right: 10, display: 'flex', gap: 6 }}>
+            <button onClick={() => {
+                const v = !measure
+                setMeasure(v)
+                if (!v) rendRef.current?.clearMeasure?.()
+              }}
+              title="Measure - click two points on the cloud to get the 3D distance"
+              style={{ padding: '5px 9px',
+                border: `1px solid ${measure ? 'rgba(45,212,191,0.8)' : 'rgba(255,255,255,0.15)'}`,
+                borderRadius: 5, background: measure ? 'rgba(45,212,191,0.25)' : 'rgba(0,0,0,0.55)',
+                color: measure ? '#fff' : 'rgba(255,255,255,0.7)', cursor: 'pointer',
+                fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <Ruler size={11} /> Measure
+            </button>
             <button onClick={() => rendRef.current?.toggleFly?.()}
               title="Fly mode — WASD move · mouse look · Q/E up/down · Esc exit"
               style={{ padding: '5px 9px',
@@ -461,6 +544,31 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
                   style={{ width: 90, accentColor: 'rgb(96,165,250)' }}
                   title="Clip position" />
               )}
+            </div>
+          )}
+          {dist !== null && (
+            <div style={{ position: 'absolute', bottom: 32, left: '50%',
+              transform: 'translateX(-50%)', display: 'flex', alignItems: 'center',
+              gap: 8, padding: '6px 12px', borderRadius: 6, background: 'rgba(0,0,0,0.72)',
+              border: '1px solid rgba(45,212,191,0.5)', fontSize: 12, color: '#fff',
+              whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: 10, color: 'rgba(45,212,191,0.9)' }}>DIST</span>
+              <span style={{ fontFamily: 'JetBrains Mono Variable, JetBrains Mono, monospace' }}>
+                {dist >= 1000 ? dist.toFixed(1) : dist.toFixed(4)} units
+              </span>
+              <button onClick={() => rendRef.current?.clearMeasure?.()}
+                title="Clear measurement"
+                style={{ padding: '1px 6px', border: '1px solid rgba(255,255,255,0.2)',
+                  borderRadius: 4, background: 'transparent',
+                  color: 'rgba(255,255,255,0.7)', cursor: 'pointer', fontSize: 10 }}>
+                clear
+              </button>
+            </div>
+          )}
+          {measure && (
+            <div style={{ position: 'absolute', bottom: 10, right: 12, fontSize: 10,
+              color: 'rgba(45,212,191,0.85)', pointerEvents: 'none' }}>
+              measure: click 2 points (drag still orbits)
             </div>
           )}
           <div style={{ position: 'absolute', bottom: 10, left: 12,
