@@ -9,6 +9,7 @@ def _permissive_load(*args, **kwargs):
 _torch.load = _permissive_load
 
 import os
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -30,7 +31,17 @@ from routers import scan3d as scan_router
 from routers import find_anything as find_router
 from routers import explain as explain_router
 
-app = FastAPI(title="NoCode CV Trainer", max_upload_size=500 * 1024 * 1024)  # 500 MB per batch
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    create_db()
+    yield
+    # Shutdown: nothing to clean up yet
+    pass
+
+
+app = FastAPI(title="NoCode CV Trainer", max_upload_size=500 * 1024 * 1024,  # 500 MB per batch
+              lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -41,11 +52,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-def startup():
-    create_db()
 
 
 # ─── API routes under /api prefix ─────────────────────────────────────────────
