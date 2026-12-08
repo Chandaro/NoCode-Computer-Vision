@@ -9,10 +9,10 @@
  *   height      — container height in px (default 500)
  *
  * Controls: left drag = rotate · scroll = zoom · right drag = pan · ✈ Fly mode
- * Extras: EDL shading, X/Y/Z cross-section clipping, PLY export, 2-point distance measurement.
+ * Extras: EDL shading, X/Y/Z cross-section clipping, PLY export, 2-point distance measurement, color-by-height mode.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Download, Loader, RotateCcw, Ruler } from 'lucide-react'
+import { Download, Loader, Palette, RotateCcw, Ruler } from 'lucide-react'
 import api from '../api'
 
 type ClipAxis = 'off' | 'x' | 'y' | 'z'
@@ -41,6 +41,7 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
   const [error,   setError]    = useState('')
   const [measure, setMeasure]  = useState(false)
   const [dist,    setDist]     = useState<number | null>(null)
+  const [colorMode, setColorMode] = useState<'rgb' | 'height'>('rgb')
   const measureRef = useRef(false)   // read inside canvas pointer handlers
 
   useEffect(() => { edlRef.current = edl }, [edl])
@@ -94,6 +95,7 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
           geo.setAttribute('color',    new THREE.BufferAttribute(new Float32Array(col), 3))
         }
         setCount(n)
+        setColorMode('rgb')
         if (!n) throw new Error("No point cloud data returned")
 
         const W = container.clientWidth
@@ -324,6 +326,34 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
         }
         canvasEl.addEventListener('pointerdown', onDown)
         canvasEl.addEventListener('pointerup', onUp)
+        // ---- Color-by-height mode (jet colormap over the Y axis) ----
+        const origCol = geo.getAttribute('color')
+        const jet = (t: number): [number, number, number] => [
+          Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 3))),
+          Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 2))),
+          Math.max(0, Math.min(1, 1.5 - Math.abs(4 * t - 1))),
+        ]
+        const applyColorMode = (mode: 'rgb' | 'height') => {
+          const posAttr = geo.getAttribute('position')
+          if (mode === 'height') {
+            geo.computeBoundingBox()
+            const bb = geo.boundingBox!
+            const span = Math.max(bb.max.y - bb.min.y, 1e-9)
+            const arr = new Float32Array(posAttr.count * 3)
+            for (let i = 0; i < posAttr.count; i++) {
+              const [r, g, b] = jet((posAttr.getY(i) - bb.min.y) / span)
+              arr[i * 3] = r; arr[i * 3 + 1] = g; arr[i * 3 + 2] = b
+            }
+            geo.setAttribute('color', new THREE.BufferAttribute(arr, 3))
+          } else if (origCol) {
+            geo.setAttribute('color', origCol)
+          } else {
+            const white = new Float32Array(posAttr.count * 3).fill(1)
+            geo.setAttribute('color', new THREE.BufferAttribute(white, 3))
+          }
+          ;(geo.getAttribute('color') as any).needsUpdate = true
+        }
+
 
 
         // ── Animation ─────────────────────────────────────────────────────
@@ -397,7 +427,7 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
           mat.clippingPlanes = [new THREE.Plane(nrm, lo + t * (hi - lo))]
         }
 
-        rendRef.current = { camera, controls, mat, renderer, animId, toggleFly, setClip, clearMeasure }
+        rendRef.current = { camera, controls, mat, renderer, animId, toggleFly, setClip, clearMeasure, setColorMode: applyColorMode }
         setLoading(false)
 
         cleanup = () => {
@@ -484,6 +514,19 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
                 fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
               <Ruler size={11} /> Measure
             </button>
+            <button onClick={() => {
+                const m = colorMode === 'rgb' ? 'height' : 'rgb'
+                setColorMode(m)
+                rendRef.current?.setColorMode?.(m)
+              }}
+              title="Color by height (Y axis, jet colormap) - click again to restore original colors"
+              style={{ padding: '5px 9px',
+                border: `1px solid ${colorMode === 'height' ? 'rgba(168,85,247,0.8)' : 'rgba(255,255,255,0.15)'}`,
+                borderRadius: 5, background: colorMode === 'height' ? 'rgba(168,85,247,0.25)' : 'rgba(0,0,0,0.55)',
+                color: colorMode === 'height' ? '#fff' : 'rgba(255,255,255,0.7)', cursor: 'pointer',
+                fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <Palette size={11} /> Height
+            </button>
             <button onClick={() => rendRef.current?.toggleFly?.()}
               title="Fly mode — WASD move · mouse look · Q/E up/down · Esc exit"
               style={{ padding: '5px 9px',
@@ -544,6 +587,18 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
                   style={{ width: 90, accentColor: 'rgb(96,165,250)' }}
                   title="Clip position" />
               )}
+            </div>
+          )}
+          {colorMode === 'height' && (
+            <div style={{ position: 'absolute', bottom: 10, left: '50%',
+              transform: 'translateX(-50%)', display: 'flex', alignItems: 'center',
+              gap: 6, padding: '4px 10px', borderRadius: 5,
+              background: 'rgba(0,0,0,0.55)', border: '1px solid rgba(255,255,255,0.12)',
+              fontSize: 10, color: 'rgba(255,255,255,0.6)', whiteSpace: 'nowrap' }}>
+              low
+              <span style={{ width: 110, height: 8, borderRadius: 4,
+                background: 'linear-gradient(90deg, #00007f, #0000ff, #00ffff, #7fff7f, #ffff00, #ff7f00, #7f0000)' }} />
+              high
             </div>
           )}
           {dist !== null && (
