@@ -278,9 +278,9 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointS
         const lineMat    = new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false })
         const measureGroup = new THREE.Group()
         scene.add(measureGroup)
-        let markerA: THREE.Mesh | null = null
-        let markerB: THREE.Mesh | null = null
-        let lineObj: THREE.Line | null = null
+        let markerA: any = null   // THREE.Mesh  (namespace not available: dynamic import)
+        let markerB: any = null   // THREE.Mesh
+        let lineObj: any = null   // THREE.Line
         const clearMeasure = () => {
           if (markerA) measureGroup.remove(markerA)
           if (markerB) measureGroup.remove(markerB)
