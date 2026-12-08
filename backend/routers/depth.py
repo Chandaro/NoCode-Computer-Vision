@@ -555,6 +555,25 @@ def depth_pointcloud_data(result_id: str, subsample: int = 4, fx: float = 0.0):
     return {"n": n, "pos": pos_list, "col": col_list}
 
 
+@router.get("/depth/pointcloud/{result_id}/data.ply")
+def depth_pointcloud_data_ply(result_id: str, subsample: int = 4, fx: float = 0.0):
+    """Inline binary PLY of the same cloud as /data — for the in-app 3D viewer.
+
+    Same points as the JSON endpoint but ~10x smaller on the wire and parsed by
+    three.js PLYLoader with no JSON decoding.
+    """
+    rec = _depth_results.get(result_id)
+    if not rec:
+        raise HTTPException(404, "Result not found — re-run depth estimation first.")
+
+    positions, colors = _backproject(rec["depth_norm"], rec["orig_rgb"],
+                                     subsample=subsample, fx=fx)
+    return StreamingResponse(
+        io.BytesIO(_make_ply_binary(positions, colors)),
+        media_type="application/octet-stream",
+    )
+
+
 @router.get("/depth/pointcloud/{result_id}/download")
 def depth_pointcloud_download(result_id: str, subsample: int = 4, fx: float = 0.0):
     """Download a binary PLY file of the point cloud."""

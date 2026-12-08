@@ -12,11 +12,15 @@ import { Loader, RotateCcw } from 'lucide-react'
 import api from '../api'
 
 interface Props {
-  fetchUrl:  string
-  pointSize: number
+  /** JSON {n, pos, col} endpoint (legacy). Ignored when plyUrl is set. */
+  fetchUrl?:  string
+  /** Binary PLY endpoint — preferred: ~10x smaller transfer, no JSON parse. */
+  plyUrl?:    string
+  pointSize:  number
+  height?:    number
 }
 
-export default function PointCloudViewer({ fetchUrl, pointSize }: Props) {
+export default function PointCloudViewer({ fetchUrl, plyUrl, pointSize, height = 500 }: Props) {
   const mountRef  = useRef<HTMLDivElement>(null)
   const rendRef   = useRef<any>(null)
   const edlRef    = useRef(true)              // read inside the render loop
@@ -45,22 +49,38 @@ export default function PointCloudViewer({ fetchUrl, pointSize }: Props) {
 
     ;(async () => {
       try {
-        // ── Fetch data ───────────────────────────────────────────────────
-        const res = await api.get(fetchUrl)
-        if (cancelled) return
-        const { n, pos, col } = res.data as { n: number; pos: number[]; col: number[] }
-        setCount(Number(n) || 0)
-        if (!n || !pos?.length) throw new Error("No point cloud data returned")
-
-        const posArr = new Float32Array(pos)
-        const colArr = new Float32Array(col)
-
         // ── Three.js ──────────────────────────────────────────────────────
         const THREE = await import('three')
         const { OrbitControls } = await import(
           'three/examples/jsm/controls/OrbitControls.js' as any
         )
         if (cancelled) return
+
+        // ── Fetch data ───────────────────────────────────────────────────
+        // Preferred: binary PLY (ArrayBuffer → PLYLoader, zero JSON parse).
+        // Fallback: JSON {n, pos, col} flat number arrays.
+        let geo: any
+        let n = 0
+        if (plyUrl) {
+          const buf = await api.get(plyUrl, { responseType: 'arraybuffer' })
+          if (cancelled) return
+          const { PLYLoader } = await import(
+            'three/examples/jsm/loaders/PLYLoader.js' as any
+          )
+          geo = new PLYLoader().parse(buf.data)
+          n = geo.getAttribute('position')?.count ?? 0
+        } else {
+          const res = await api.get(fetchUrl!)
+          if (cancelled) return
+          const { n: cnt, pos, col } = res.data as { n: number; pos: number[]; col: number[] }
+          n = Number(cnt) || 0
+          if (!n || !pos?.length) throw new Error("No point cloud data returned")
+          geo = new THREE.BufferGeometry()
+          geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3))
+          geo.setAttribute('color',    new THREE.BufferAttribute(new Float32Array(col), 3))
+        }
+        setCount(n)
+        if (!n) throw new Error("No point cloud data returned")
 
         const W = container.clientWidth
         const H = container.clientHeight
@@ -85,9 +105,6 @@ export default function PointCloudViewer({ fetchUrl, pointSize }: Props) {
         controls.screenSpacePanning = true
 
         // ── Geometry ──────────────────────────────────────────────────────
-        const geo = new THREE.BufferGeometry()
-        geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3))
-        geo.setAttribute('color',    new THREE.BufferAttribute(colArr, 3))
         geo.computeBoundingBox()
         geo.computeBoundingSphere()
 
@@ -270,6 +287,7 @@ export default function PointCloudViewer({ fetchUrl, pointSize }: Props) {
 
         const onResize = () => {
           const w = container.clientWidth, h = container.clientHeight
+          if (!w || !h) return
           camera.aspect = w / h
           camera.updateProjectionMatrix()
           renderer.setSize(w, h)
@@ -277,14 +295,27 @@ export default function PointCloudViewer({ fetchUrl, pointSize }: Props) {
           rt.setSize(db.x, db.y)
           edlMat.uniforms.uTexel.value.set(1 / db.x, 1 / db.y)
         }
-        window.addEventListener('resize', onResize)
+        // ResizeObserver covers window resize AND layout-only container changes
+        // (sidebar toggles, page transitions) that a window 'resize' listener misses.
+        const ro = new ResizeObserver(onResize)
+        ro.observe(container)
+
+        // WebGL context loss (common on hybrid-GPU laptops) — show a message
+        // instead of leaving a frozen black canvas.
+        const onCtxLost = (e: Event) => {
+          e.preventDefault()
+          cancelAnimationFrame(animId)
+          setError('WebGL context was lost — reload the page to restore the viewer')
+        }
+        canvasEl.addEventListener('webglcontextlost', onCtxLost)
 
         rendRef.current = { camera, controls, mat, renderer, animId, toggleFly }
         setLoading(false)
 
         cleanup = () => {
           cancelAnimationFrame(animId)
-          window.removeEventListener('resize', onResize)
+          ro.disconnect()
+          canvasEl.removeEventListener('webglcontextlost', onCtxLost)
           window.removeEventListener('keydown', onKeyDown)
           window.removeEventListener('keyup', onKeyUp)
           window.removeEventListener('mousemove', onMouseMove)
@@ -308,7 +339,7 @@ export default function PointCloudViewer({ fetchUrl, pointSize }: Props) {
       cancelled = true
       cleanup?.()
     }
-  }, [fetchUrl])
+  }, [fetchUrl, plyUrl])
 
   // Live point size update
   useEffect(() => {
@@ -319,7 +350,7 @@ export default function PointCloudViewer({ fetchUrl, pointSize }: Props) {
   return (
     <div style={{ position: 'relative' }}>
       <div ref={mountRef} style={{
-        width: '100%', height: 500, borderRadius: 8, overflow: 'hidden',
+        width: '100%', height, borderRadius: 8, overflow: 'hidden',
         border: '1px solid var(--border)', background: '#100e22',
       }} />
 

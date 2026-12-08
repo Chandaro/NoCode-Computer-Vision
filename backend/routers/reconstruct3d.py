@@ -485,16 +485,14 @@ def recon_result(job_id: str, full: bool = False):
     }
 
 
-@router.get("/reconstruct3d/{job_id}/download")
-def recon_download(job_id: str):
-    """Download the full-resolution point cloud as a binary PLY file."""
-    job = _recon_jobs.get(job_id)
-    if not job or job["status"] != "done":
-        raise HTTPException(404, "Result not ready")
+def _ply_bytes(xyz, rgb_f):
+    """Pack XYZ (N,3 float) + RGB (N,3 float 0-1) as a binary PLY byte string.
 
+    Vectorized pack: one structured array (itemsize 15, no padding) instead of
+    a per-point struct.pack loop — byte-identical output, ~90x faster (matters
+    at 1M+ points).
+    """
     import numpy as np
-    xyz    = job["xyz"]
-    rgb_f  = job["rgb"]
     n      = len(xyz)
     rgb_u8 = (rgb_f * 255).clip(0, 255).astype(np.uint8)
 
@@ -511,17 +509,52 @@ def recon_download(job_id: str):
         "end_header\n"
     ).encode()
 
-    # Vectorized pack: one structured array (itemsize 15, no padding) instead of
-    # a per-point struct.pack loop — byte-identical output, ~90x faster (matters
-    # at 1M+ points).
     vtx = np.empty(n, dtype=[("x", "<f4"), ("y", "<f4"), ("z", "<f4"),
                              ("r", "u1"), ("g", "u1"), ("b", "u1")])
     pos = np.ascontiguousarray(xyz, dtype="<f4")
     vtx["x"] = pos[:, 0]; vtx["y"] = pos[:, 1]; vtx["z"] = pos[:, 2]
     vtx["r"] = rgb_u8[:, 0]; vtx["g"] = rgb_u8[:, 1]; vtx["b"] = rgb_u8[:, 2]
+    return header + vtx.tobytes()
 
+
+@router.get("/reconstruct3d/{job_id}/result.ply")
+def recon_result_ply(job_id: str, full: bool = False, max_points: int = 200_000):
+    """Inline binary PLY of the reconstruction — for the in-app 3D viewer.
+
+    Binary PLY is ~10x smaller on the wire than the JSON {n, pos, col} format
+    and parses with zero JSON overhead (three.js PLYLoader reads it directly).
+
+    full=False (default) → stride-subsample to <= max_points (display-optimised).
+    full=True            → every stored point.
+    """
+    import numpy as np
+    job = _recon_jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "Job not found")
+    if job["status"] != "done":
+        raise HTTPException(400, f"Job not ready yet: {job['status']}")
+    xyz, rgb_f = job.get("xyz"), job.get("rgb")
+    if xyz is None or len(xyz) == 0:
+        raise HTTPException(400, "No point data stored for this job")
+    if not full and max_points > 0 and len(xyz) > max_points:
+        stride = int(np.ceil(len(xyz) / max_points))
+        xyz, rgb_f = xyz[::stride], rgb_f[::stride]
     return StreamingResponse(
-        io.BytesIO(header + vtx.tobytes()),
+        io.BytesIO(_ply_bytes(xyz, rgb_f)),
+        media_type="application/octet-stream",
+        headers={"Content-Disposition":
+                 f'inline; filename="cloud_{job_id[:8]}.ply"'},
+    )
+
+
+@router.get("/reconstruct3d/{job_id}/download")
+def recon_download(job_id: str):
+    """Download the full-resolution point cloud as a binary PLY file."""
+    job = _recon_jobs.get(job_id)
+    if not job or job["status"] != "done":
+        raise HTTPException(404, "Result not ready")
+    return StreamingResponse(
+        io.BytesIO(_ply_bytes(job["xyz"], job["rgb"])),
         media_type="application/octet-stream",
         headers={
             "Content-Disposition":
