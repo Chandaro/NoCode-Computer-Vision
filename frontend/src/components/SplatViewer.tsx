@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Loader } from 'lucide-react'
 import * as THREE from 'three'
 
 /*
@@ -28,6 +29,8 @@ export default function SplatViewer({ sceneUrl, objectUrl, restUrl, mode = 'all'
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
   const ctxRef = useRef<Ctx | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const latest = useRef({ sceneUrl, objectUrl, restUrl, mode, center, radius })
   latest.current = { sceneUrl, objectUrl, restUrl, mode, center, radius }
 
@@ -38,6 +41,7 @@ export default function SplatViewer({ sceneUrl, objectUrl, restUrl, mode = 'all'
     let disposed = false
     let cleanup = () => {}
     ;(async () => {
+      try {
       const { SparkRenderer, SplatMesh } = await import('@sparkjsdev/spark')
       const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js')
       if (disposed) return
@@ -74,6 +78,7 @@ export default function SplatViewer({ sceneUrl, objectUrl, restUrl, mode = 'all'
         renderer.setSize(nw, height); camera.aspect = nw / height; camera.updateProjectionMatrix()
       })
       ro.observe(host)
+      setLoading(false)
       cleanup = () => {
         renderer.setAnimationLoop(null)
         io.disconnect(); ro.disconnect(); controls.dispose()
@@ -81,6 +86,9 @@ export default function SplatViewer({ sceneUrl, objectUrl, restUrl, mode = 'all'
         ctxRef.current = null
         renderer.dispose()
         renderer.domElement.remove()
+      }
+      } catch (e: any) {
+        if (!disposed) { setError(e?.message ?? 'Failed to initialise the 3D viewer'); setLoading(false) }
       }
     })()
     return () => { disposed = true; cleanup() }
@@ -99,7 +107,25 @@ export default function SplatViewer({ sceneUrl, objectUrl, restUrl, mode = 'all'
 
   useEffect(() => { if (ctxRef.current) applyMode(ctxRef.current, mode) }, [mode])
 
-  return <div ref={hostRef} style={{ width: '100%', height, borderRadius: 'var(--radius-lg)', overflow: 'hidden', cursor: 'grab', background: '#07060f' }} />
+  return (
+    <div style={{ position: 'relative' }}>
+      <div ref={hostRef} style={{ width: '100%', height, borderRadius: 'var(--radius-lg)', overflow: 'hidden', cursor: 'grab', background: '#07060f' }} />
+      {loading && !error && (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
+          alignItems: 'center', justifyContent: 'center', gap: 10,
+          background: 'rgba(7,6,15,0.88)', borderRadius: 'var(--radius-lg)' }}>
+          <Loader size={22} className="animate-spin" style={{ color: 'var(--accent)' }} />
+          <p style={{ fontSize: 12, color: 'var(--text2)' }}>Loading splat scene…</p>
+        </div>
+      )}
+      {error && (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center',
+          justifyContent: 'center', background: 'rgba(7,6,15,0.88)', borderRadius: 'var(--radius-lg)' }}>
+          <p style={{ fontSize: 12, color: '#f85149', padding: 24, textAlign: 'center' }}>{error}</p>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function clearMeshes(c: Ctx) {

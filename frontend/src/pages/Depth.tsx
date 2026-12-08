@@ -774,6 +774,7 @@ export default function Depth() {
                   <PointCloudViewer
                     key={reconShowAll ? 'full' : 'view'}
                     plyUrl={`/reconstruct3d/${reconJobId}/result.ply${reconShowAll ? '?full=1' : ''}`}
+                    downloadUrl={`/reconstruct3d/${reconJobId}/download`}
                     pointSize={pointSize}
                   />
                 )}
@@ -1302,6 +1303,7 @@ export default function Depth() {
                       <>
                         <PointCloudViewer
                           plyUrl={'/depth/pointcloud/' + depthResult.result_id + '/data.ply?subsample=4'}
+                          downloadUrl={'/depth/pointcloud/' + depthResult.result_id + '/download?subsample=4'}
                           pointSize={pointSize}
                         />
                         <p style={{ fontSize: 11, color: 'var(--text3)', marginTop: 6 }}>

@@ -1,31 +1,41 @@
 /**
- * PointCloudViewer — interactive Three.js WebGL viewer for {n, pos, col} JSON.
+ * PointCloudViewer — interactive Three.js WebGL viewer for point clouds.
  *
  * Props:
- *   fetchUrl   — full URL that returns JSON { n, pos: number[], col: number[] }
- *   pointSize  — dot radius (1–6, default 2)
+ *   plyUrl      — binary PLY endpoint (preferred: small transfer, fast parse)
+ *   fetchUrl    — JSON {n, pos, col} endpoint (legacy fallback)
+ *   downloadUrl — full-res PLY download endpoint; adds a Download button
+ *   pointSize   — dot radius (1–6, default 2)
+ *   height      — container height in px (default 500)
  *
- * Controls: left drag = rotate · scroll = zoom · right drag = pan
+ * Controls: left drag = rotate · scroll = zoom · right drag = pan · ✈ Fly mode
+ * Extras: EDL shading, X/Y/Z cross-section clipping, PLY export.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Loader, RotateCcw } from 'lucide-react'
+import { Download, Loader, RotateCcw } from 'lucide-react'
 import api from '../api'
+
+type ClipAxis = 'off' | 'x' | 'y' | 'z'
 
 interface Props {
   /** JSON {n, pos, col} endpoint (legacy). Ignored when plyUrl is set. */
-  fetchUrl?:  string
+  fetchUrl?:    string
   /** Binary PLY endpoint — preferred: ~10x smaller transfer, no JSON parse. */
-  plyUrl?:    string
-  pointSize:  number
-  height?:    number
+  plyUrl?:      string
+  /** Full-resolution PLY download link (opens in a new tab). */
+  downloadUrl?: string
+  pointSize:    number
+  height?:      number
 }
 
-export default function PointCloudViewer({ fetchUrl, plyUrl, pointSize, height = 500 }: Props) {
+export default function PointCloudViewer({ fetchUrl, plyUrl, downloadUrl, pointSize, height = 500 }: Props) {
   const mountRef  = useRef<HTMLDivElement>(null)
   const rendRef   = useRef<any>(null)
   const edlRef    = useRef(true)              // read inside the render loop
   const [edl,     setEdl]      = useState(true)
   const [fly,     setFly]      = useState(false)
+  const [clipAxis, setClipAxis] = useState<ClipAxis>('off')
+  const [clipT,    setClipT]    = useState(1)   // 0 = keep nothing … 1 = keep everything
   const [loading, setLoading]  = useState(true)
   const [count,   setCount]    = useState(0)
   const [error,   setError]    = useState('')
@@ -97,6 +107,7 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, pointSize, height =
         // Render the stored RGB values 1:1 (like CloudCompare/MeshLab) instead of
         // sRGB-encoding them, which washes the colours out.
         renderer.outputColorSpace = THREE.LinearSRGBColorSpace
+        renderer.localClippingEnabled = true   // per-material cross-section planes
         container.appendChild(renderer.domElement)
 
         const controls = new OrbitControls(camera, renderer.domElement)
@@ -309,7 +320,19 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, pointSize, height =
         }
         canvasEl.addEventListener('webglcontextlost', onCtxLost)
 
-        rendRef.current = { camera, controls, mat, renderer, animId, toggleFly }
+        // ── Cross-section clipping (keep x/y/z <= value, slider 0-1) ─────
+        geo.computeBoundingBox()               // re-centred box after translate
+        const bbMin = geo.boundingBox!.min, bbMax = geo.boundingBox!.max
+        const setClip = (axis: ClipAxis, t: number) => {
+          if (axis === 'off') { mat.clippingPlanes = []; return }
+          const i = axis === 'x' ? 0 : axis === 'y' ? 1 : 2
+          const lo = [bbMin.x, bbMin.y, bbMin.z][i]
+          const hi = [bbMax.x, bbMax.y, bbMax.z][i]
+          const nrm = new THREE.Vector3(); nrm.setComponent(i, -1)
+          mat.clippingPlanes = [new THREE.Plane(nrm, lo + t * (hi - lo))]
+        }
+
+        rendRef.current = { camera, controls, mat, renderer, animId, toggleFly, setClip }
         setLoading(false)
 
         cleanup = () => {
@@ -403,7 +426,43 @@ export default function PointCloudViewer({ fetchUrl, plyUrl, pointSize, height =
                 fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
               <RotateCcw size={11} /> Reset
             </button>
+            {downloadUrl && (
+              <button onClick={() => window.open(downloadUrl, '_blank')}
+                title="Download full-resolution PLY (opens in MeshLab, Blender, CloudCompare)"
+                style={{ padding: '5px 9px', border: '1px solid rgba(255,255,255,0.15)',
+                  borderRadius: 5, background: 'rgba(0,0,0,0.55)',
+                  color: 'rgba(255,255,255,0.7)', cursor: 'pointer',
+                  fontSize: 11, display: 'flex', alignItems: 'center', gap: 4 }}>
+                <Download size={11} /> PLY
+              </button>
+            )}
           </div>
+          {!loading && !error && (
+            <div style={{ position: 'absolute', top: 42, right: 10,
+              display: 'flex', alignItems: 'center', gap: 5,
+              padding: '5px 8px', borderRadius: 5, background: 'rgba(0,0,0,0.55)',
+              border: '1px solid rgba(255,255,255,0.12)' }}>
+              <span style={{ fontSize: 10, color: 'rgba(255,255,255,0.5)' }}>Clip</span>
+              {(['x', 'y', 'z'] as const).map(ax => (
+                <button key={ax}
+                  onClick={() => { const next = clipAxis === ax ? 'off' : ax; setClipAxis(next); rendRef.current?.setClip?.(next, clipT) }}
+                  title={`Cross-section along ${ax.toUpperCase()} axis`}
+                  style={{ padding: '3px 7px',
+                    border: `1px solid ${clipAxis === ax ? 'rgba(96,165,250,0.9)' : 'rgba(255,255,255,0.15)'}`,
+                    borderRadius: 4, background: clipAxis === ax ? 'rgba(96,165,250,0.3)' : 'transparent',
+                    color: clipAxis === ax ? '#fff' : 'rgba(255,255,255,0.6)', cursor: 'pointer',
+                    fontSize: 10, textTransform: 'uppercase' }}>
+                  {ax}
+                </button>
+              ))}
+              {clipAxis !== 'off' && (
+                <input type="range" min={0} max={100} value={Math.round(clipT * 100)}
+                  onChange={e => { const t = Number(e.target.value) / 100; setClipT(t); rendRef.current?.setClip?.(clipAxis, t) }}
+                  style={{ width: 90, accentColor: 'rgb(96,165,250)' }}
+                  title="Clip position" />
+              )}
+            </div>
+          )}
           <div style={{ position: 'absolute', bottom: 10, left: 12,
             fontSize: 10, color: 'rgba(255,255,255,0.35)', pointerEvents: 'none' }}>
             {fly
