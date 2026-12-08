@@ -77,6 +77,7 @@ from routers import reconstruct3d as recon_router
 from routers import scan3d as scan_router
 from routers import find_anything as find_router
 from routers import explain as explain_router
+from routers import registry as registry_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -117,6 +118,7 @@ api.include_router(export.dataset_router)
 api.include_router(classification.router)
 api.include_router(infer.router)
 api.include_router(external_models.router)
+api.include_router(registry_router.router)
 api.include_router(custom_router.router)
 api.include_router(sample_router.router)
 api.include_router(adv_router.router)

@@ -24,6 +24,7 @@ const Depth         = lazy(() => import('./pages/Depth'))
 const ScanWorld     = lazy(() => import('./pages/ScanWorld'))
 const FindAnything  = lazy(() => import('./pages/FindAnything'))
 const SeeInside     = lazy(() => import('./pages/SeeInside'))
+const ModelRegistry = lazy(() => import('./pages/ModelRegistry'))
 
 // Pages that need the full width (canvas editors) skip the tool rail.
 const FULL_BLEED = new Set(['annotate', 'custom'])
@@ -62,6 +63,10 @@ function TopBar() {
             }}>{project?.name ?? '…'}</NavLink>
           </>}
         </nav>
+        <NavLink to="/models" aria-label="Model registry" style={({ isActive }) => ({
+          marginLeft: 'auto', fontSize: 13, textDecoration: 'none',
+          color: isActive ? 'var(--text)' : 'var(--text2)',
+        })}>Models</NavLink>
       </div>
     </header>
   )
@@ -107,6 +112,7 @@ export default function App() {
           <Suspense fallback={<PageFallback />}>
             <Routes>
               <Route path="/"                               element={<Projects />} />
+              <Route path="/models"                         element={<ModelRegistry />} />
               <Route path="/projects/:id/images"            element={<ProjectImages />} />
               <Route path="/projects/:id/annotate/:imageId" element={<Annotate />} />
               <Route path="/projects/:id/train"             element={<Train />} />
