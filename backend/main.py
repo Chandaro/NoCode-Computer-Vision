@@ -1,15 +1,62 @@
+import os
+import threading
+from contextlib import asynccontextmanager, contextmanager
+
 import torch as _torch
 
-# PyTorch 2.6+ defaults weights_only=True which blocks YOLOv8 .pt files.
-# Patch torch.load globally so ultralytics can load models without errors.
+# PyTorch 2.6+ defaults torch.load(weights_only=True), which blocks YOLOv8
+# .pt files (they carry non-tensor metadata such as YAML config). A blanket
+# override would re-enable unsafe pickle deserialisation for EVERY load
+# site, so the exception is scoped to trusted locations instead:
+#
+#   * backend/ (runs/, external_models/, bundled weights) and the project
+#     root - directories the app itself controls - load permissively,
+#     because ultralytics checkpoints need it.
+#   * Any other path keeps PyTorch's safe weights_only=True default.
+#   * Code that genuinely needs a one-off permissive load can wrap it in
+#     permissive_torch_load() - an explicit, auditable opt-in.
 _orig_torch_load = _torch.load
-def _permissive_load(*args, **kwargs):
-    kwargs['weights_only'] = False
-    return _orig_torch_load(*args, **kwargs)
-_torch.load = _permissive_load
 
-import os
-from contextlib import asynccontextmanager
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+_PROJECT_ROOT = os.path.dirname(_BACKEND_DIR)
+_TRUSTED_ROOTS = tuple(os.path.realpath(p) for p in (_BACKEND_DIR, _PROJECT_ROOT))
+_force_permissive = threading.local()
+
+
+def _is_trusted_path(path) -> bool:
+    """True if path lives under a directory the app itself controls."""
+    try:
+        p = os.path.realpath(str(path))
+    except (TypeError, ValueError):
+        return False
+    return any(p == r or p.startswith(r + os.sep) for r in _TRUSTED_ROOTS)
+
+
+def _scoped_torch_load(*args, **kwargs):
+    if getattr(_force_permissive, "on", False):
+        kwargs["weights_only"] = False
+    else:
+        path = args[0] if args else kwargs.get("f", kwargs.get("file"))
+        if isinstance(path, (str, bytes, os.PathLike)) and _is_trusted_path(path):
+            kwargs["weights_only"] = False
+        else:
+            # Strict: even an explicit weights_only=False is overridden for
+            # untrusted paths - use permissive_torch_load() to opt in.
+            kwargs["weights_only"] = True
+    return _orig_torch_load(*args, **kwargs)
+
+
+_torch.load = _scoped_torch_load
+
+
+@contextmanager
+def permissive_torch_load():
+    """Explicitly allow weights_only=False for torch.load inside this block."""
+    _force_permissive.on = True
+    try:
+        yield
+    finally:
+        _force_permissive.on = False
 from fastapi import FastAPI, APIRouter
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
